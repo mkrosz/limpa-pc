@@ -1,0 +1,78 @@
+# Gera o LimpaPC.exe e o LimpaPC.zip a partir do código, assina o .exe com a SignPath
+# (quando ela estiver configurada) e publica numa Release do GitHub.
+#
+# Para lançar uma versão: crie uma tag começando com "v" (por exemplo v2.0.0) e envie.
+# Também dá para rodar à mão pela aba Actions ("Run workflow"); aí ele só gera os arquivos, sem Release.
+#
+# Enquanto a SignPath não aprovar o projeto, o .exe sai sem assinatura.
+# Depois da aprovação, cadastre no repositório (Settings > Secrets and variables > Actions):
+#   - secret   SIGNPATH_API_TOKEN       (token de um usuário da SignPath com permissão de enviar pedidos)
+#   - variable SIGNPATH_ORGANIZATION_ID (ID da organização na SignPath)
+name: Build e Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      SIGNPATH_ON: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gerar LimpaPC.exe e LimpaPC.zip
+        shell: powershell
+        run: .\build.ps1
+
+      - name: Guardar o .exe sem assinatura
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: LimpaPC-sem-assinatura
+          path: dist/LimpaPC.exe
+          if-no-files-found: error
+
+      - name: Assinar com a SignPath
+        if: env.SIGNPATH_ON == 'true'
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: limpa-pc
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: initial
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed
+
+      - name: Usar o .exe assinado
+        if: env.SIGNPATH_ON == 'true'
+        shell: powershell
+        run: |
+          Copy-Item signed\LimpaPC.exe dist\LimpaPC.exe -Force
+          $sig = Get-AuthenticodeSignature dist\LimpaPC.exe
+          "Assinatura: $($sig.Status) - $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw 'O .exe voltou sem assinatura válida' }
+
+      - name: Guardar os arquivos finais
+        uses: actions/upload-artifact@v4
+        with:
+          name: LimpaPC
+          path: |
+            dist/LimpaPC.exe
+            dist/LimpaPC.zip
+
+      - name: Publicar a Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/LimpaPC.exe
+            dist/LimpaPC.zip
+          generate_release_notes: true

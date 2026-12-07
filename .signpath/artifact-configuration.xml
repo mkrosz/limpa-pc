@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Configuração de artefato para colar na SignPath (projeto limpa-pc, slug "initial").
+     O GitHub Actions envia o LimpaPC.exe dentro de um .zip; a SignPath assina o .exe. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="LimpaPC.exe">
+      <authenticode-sign/>
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
